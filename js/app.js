@@ -1,94 +1,125 @@
-(()=>{var E=(()=>{let t=0,r=o=>document.getElementById(o),i=o=>{r("lb-img").src="",t=o,r("lb-img").src=images[t].dataset.full||images[t].src},l=o=>{let m=o.closest(".gallery")||o.closest("figure");images=m?[...m.querySelectorAll("img")]:[o];let n=images.indexOf(o);i(n>=0?n:0),r("lightbox").classList.add("active"),document.body.style.overflow="hidden",document.addEventListener("keydown",f)},d=()=>{r("lightbox").classList.remove("active"),document.body.style.overflow="",document.removeEventListener("keydown",f)},s=()=>{t>0&&i(t-1)},e=()=>{t<images.length-1&&i(t+1)},f=o=>{o.key==="Escape"&&d(),o.key==="ArrowLeft"&&s(),o.key==="ArrowRight"&&e()};return r("lb-close")?.addEventListener("click",d),r("lb-prev")?.addEventListener("click",s),r("lb-next")?.addEventListener("click",e),{open:l}})();window.toggleFrame=t=>E.open(t);var q=()=>{let t=document.getElementById("hero-canvas"),r=document.getElementById("hero-text");if(!t||!r)return;let i=.2,l=!1,d=()=>{l=!0},s=()=>{l=!1};t.addEventListener("mousedown",d),t.addEventListener("mouseup",s),t.addEventListener("mouseleave",s),t.addEventListener("touchstart",c=>{c.preventDefault(),d()},{passive:!1}),t.addEventListener("touchend",s),t.addEventListener("touchcancel",s);let e=t.getContext("webgl");if(!e){r.style.display="block";return}let f=`
+(()=>{var b=(()=>{let o=0,r=t=>document.getElementById(t),e=t=>{r("lb-img").src="",o=t,r("lb-img").src=images[o].dataset.full||images[o].src},v=t=>{let d=t.closest(".gallery")||t.closest("figure");images=d?[...d.querySelectorAll("img")]:[t];let s=images.indexOf(t);e(s>=0?s:0),r("lightbox").classList.add("active"),document.body.style.overflow="hidden",document.addEventListener("keydown",l)},n=()=>{r("lightbox").classList.remove("active"),document.body.style.overflow="",document.removeEventListener("keydown",l)},a=()=>{o>0&&e(o-1)},c=()=>{o<images.length-1&&e(o+1)},l=t=>{t.key==="Escape"&&n(),t.key==="ArrowLeft"&&a(),t.key==="ArrowRight"&&c()};return r("lb-close")?.addEventListener("click",n),r("lb-prev")?.addEventListener("click",a),r("lb-next")?.addEventListener("click",c),{open:v}})();window.toggleFrame=o=>b.open(o);var k=()=>{let o=document.getElementById("hero-canvas");if(!o)return;let r=()=>{let i=document.getElementById("hero-text");i&&(i.style.display="block")},e=o.getContext("webgl");if(!e)return r();let v=`
+    precision mediump float;
+
     attribute vec2 position;
 
     void main() { gl_Position = vec4(position, 0.0, 1.0); }
-  `,o=`
+  `,n=`
     precision mediump float;
 
-    uniform float angle;
     uniform vec2 resolution;
+    uniform float angle, ditherMix;
 
-    mat2 rot(in float a) {
-        return mat2(cos(a), sin(a), -sin(a), cos(a));
+    const float tilt = 0.17;
+    const float radius = 5.0 / 7.0;
+    const vec2 shadowTip = vec2(1.47, -0.33);
+    const float pixelsPerUnit = 60.0;
+    const float minPixelsPerUnit = 20.0;
+
+    float pixel;
+    mat2 rotation;
+
+    float bayer(vec2 cell) {
+        vec2 bit = mod(cell, 2.0);
+        return 2.0 * abs(bit.x - bit.y) + bit.y;
     }
 
-    float sdPyramid(vec3 p, float h) {
-        float m2 = h * h + 0.25;
+    vec2 renderPyramid(vec2 p) {
+        vec3 ray = vec3(0.0, -tilt, -1.0);
+        vec3 pos = vec3(p.x, p.y + 1.02 * tilt, 1.02);
+        ray.xz = ray.xz * rotation;
+        pos.xz = pos.xz * rotation;
 
-        p.xz = abs(p.xz);
-        p.xz = (p.z > p.x) ? p.zx : p.xz;
-        p.xz -= 0.5;
-
-        vec3 q = vec3(p.z, h * p.y - 0.5 * p.x, h * p.x + 0.5 * p.y);
-        float s = max(-q.x, 0.0);
-        float t = clamp((q.y - 0.5 * p.z) / (m2 + 0.25), 0.0, 1.0);
-        float a = m2 * (q.x + s) * (q.x + s) + q.y * q.y;
-        float b = m2 * (q.x + 0.5 * t) * (q.x + 0.5 * t) + (q.y - m2 * t) * (q.y - m2 * t);
-
-        float d2 = min(q.y, -q.x * m2 - q.y * 0.5) > 0.0 ? 0.0 : min(a, b);
-        return sqrt((d2 + q.z * q.z) / m2) * sign(max(q.z, -p.y));
+        for (int i = 0; i < 5; ++i) {
+            if (pos.y < 0.0) break;
+            vec2 face = abs(pos.x) > abs(pos.z) ? vec2(sign(pos.x), 0.0) : vec2(0.0, sign(pos.z));
+            float side = max(abs(pos.x), abs(pos.z));
+            float d = (side + radius * (pos.y - 1.0)) / sqrt(1.0 + radius * radius);
+            if (d <= max(0.0008, pixel * 0.02)) {
+                float light = 0.47 - 0.6 * dot(face, normalize(shadowTip));
+                return vec2(0.84 + 0.77 * light + 0.24 * (pos.y - 0.5), 1.0);
+            }
+            vec3 normal = normalize(vec3(face.x, radius, face.y));
+            float slope = -dot(ray, normal);
+            if (slope <= 0.0) break;
+            pos += ray * (d / slope);
+        }
+        return vec2(0.0);
     }
 
-    float de(vec3 p) {
-        float s = 10.0;
-        float de = sdPyramid(p / s, 0.7) * s;
-        return de;
+    float dune(vec2 p, float scale) {
+        vec2 extent = vec2(1.59, 0.49 * resolution.y / scale - 0.30);
+        float fade = 1.0 - smoothstep(0.65, 1.0, length(p / extent));
+        if (fade == 0.0) return 0.0;
+
+        vec2 local = vec2(p.x, -p.y / tilt) * rotation;
+        float x = local.x;
+        float z = local.y;
+
+        float foot = length(max(abs(local) - radius, 0.0));
+        float ridge = length(local) - 1.90 + 0.255 * sin(2.65 * x + 1.25 * z - 1.3)
+                                           - 0.16 * cos(2.6 * z - 1.25 * x);
+
+        float shade = smoothstep(-0.17, 0.17, sin(x * 2.45 - z * 1.3 - 0.6));
+        float slope = exp(-2.2 * abs(ridge)) * (1.0 - smoothstep(-0.03, 0.03, ridge));
+        float sand = 0.145 + (0.075 + 0.29 * shade) * slope;
+        sand += 0.13 * (1.0 - smoothstep(0.0, 0.12, abs(ridge - 0.30)));
+        sand += 0.07 * (1.0 - smoothstep(0.0, 0.15, abs(ridge - 0.58)));
+        sand += 0.30 * exp(-7.0 * foot);
+
+        float u = (x - radius) / (shadowTip.x - radius);
+        float edge = radius * (1.0 - u) - abs(z - u * shadowTip.y);
+        float shadow = smoothstep(-1.5 * pixel, 1.5 * pixel, min(edge, x - radius));
+
+        fade *= 1.0 - smoothstep(-0.09, 0.1, p.y) * smoothstep(-0.05, 0.025, ridge);
+
+        return mix(sand, 0.69, shadow) * fade;
     }
 
-    vec3 normal(vec3 p) {
-        vec3 e = vec3(0.0, 0.001, 0.0);
+    vec4 dither(vec2 scene, vec2 cell) {
+        float grain = (4.0 * bayer(cell) + bayer(floor(cell * 0.5)) - 7.5) / 16.0;
+        float alpha = floor(6.0 * scene.y + 0.5 - grain) / 6.0;
+        if (alpha == 0.0) return vec4(0.0);
 
-        return normalize(
-            vec3(
-                de(p+e.yxx) - de(p-e.yxx),
-                de(p+e.xyx) - de(p-e.xyx),
-                de(p+e.xxy) - de(p-e.xxy)
-            )
-        );
+        float tone = scene.x / scene.y;
+        float value = floor(7.0 * tone + 0.5 + 1.2 * grain) / 7.0;
+        const vec3 teal = vec3(0.0, 0.463, 0.58);
+        vec3 color = mix(teal * min(value, 1.0), vec3(1.0), max(value - 1.0, 0.0));
+        return vec4(color * alpha, alpha);
+    }
+
+    vec4 renderGrid(float scale, float block) {
+        vec2 origin = floor(0.5 * (resolution - block));
+        vec2 cell = floor((gl_FragCoord.xy - origin) / block);
+        pixel = block / scale;
+        vec2 p = cell * pixel + vec2(0.0, 0.30);
+        vec2 scene = vec2(dune(p, scale));
+
+        if (abs(p.x) < 1.03 && p.y > -0.19 && p.y < 1.02) {
+            vec2 a = pixel * vec2(3.0, 1.0) / 12.0;
+            vec2 b = vec2(-a.y, a.x);
+            vec2 body = 0.25 * (renderPyramid(p + a) + renderPyramid(p - a)
+                              + renderPyramid(p + b) + renderPyramid(p - b));
+            scene = body + (1.0 - body.y) * scene;
+        }
+
+        return dither(scene, cell);
     }
 
     void main() {
-        vec2 uv = gl_FragCoord.xy / resolution.xy * 2.0 - 1.0;
-        uv.y *= resolution.y / resolution.x;
+        float c = cos(angle), s = sin(angle);
+        rotation = mat2(c, s, -s, c);
+        float scale = resolution.y / 1.58;
+        float fine = max(1.0, floor(scale / pixelsPerUnit + 0.5));
+        float coarse = floor(scale / minPixelsPerUnit);
+        float block = mix(fine, coarse, ditherMix);
+        float size = floor(block);
+        vec4 color = renderGrid(scale, size);
 
-        vec3 from = vec3(-40, 5.0, 0);
-        vec3 dir = normalize(vec3(uv * 0.3, 1.0));
-        dir.xz *= rot(3.1415 * .5);
-        dir.xy *= rot(3.1415 * .0165);
-
-        mat2 rotxz = rot(angle + 800.0);
-        mat2 rotxy = rot(0.0);
-
-        from.xy *= rotxy;
-        from.xz *= rotxz;
-        dir.xy  *= rotxy;
-        dir.xz  *= rotxz;
-
-        float mindist = 100000.0;
-        float totdist = 0.0;
-        bool set = false;
-        vec3 norm = vec3(0.0);
-
-        vec3 light = normalize(vec3(10.0, 0.0, 2.0));
-
-        for (int steps = 0 ; steps < 100 ; steps++) {
-            if (set) continue;
-            vec3 p = from + totdist * dir;
-            float dist = max(min(de(p), 1.0), 0.0);
-
-            mindist = min(dist, mindist);
-
-            totdist += dist;
-            if (dist < 0.1) {
-                set = true;
-                norm = normal(p);
-            }
+        if (block > size) {
+            color = mix(color, renderGrid(scale, size + 1.0), fract(block));
         }
 
-        if (set) {
-            vec3 teal = vec3(0.0, 0.463, 0.58);
-            vec3 value = mix(vec3(dot(light, norm) * .5 + .5), teal, 0.6);
-            gl_FragColor = vec4(value, 1.0);
-        }
+        gl_FragColor = color;
     }
-  `;function m(c,v){let a=e.createShader(c);return e.shaderSource(a,v),e.compileShader(a),a}let n=e.createProgram();if(e.attachShader(n,m(e.VERTEX_SHADER,f)),e.attachShader(n,m(e.FRAGMENT_SHADER,o)),e.linkProgram(n),!e.getProgramParameter(n,e.LINK_STATUS))return;e.useProgram(n),e.enable(e.BLEND),e.blendFunc(e.SRC_ALPHA,e.ONE_MINUS_SRC_ALPHA);let h=e.createBuffer();e.bindBuffer(e.ARRAY_BUFFER,h),e.bufferData(e.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),e.STATIC_DRAW);let x=e.getAttribLocation(n,"position");e.enableVertexAttribArray(x),e.vertexAttribPointer(x,2,e.FLOAT,!1,0,0);let b=e.getUniformLocation(n,"angle"),A=e.getUniformLocation(n,"resolution"),p=0,y=0;function g(c){let v=window.devicePixelRatio||1,a=t.clientWidth*v,u=t.clientHeight*v;(t.width!==a||t.height!==u)&&(t.width=a,t.height=u,e.viewport(0,0,a,u));let L=(c-y)*.001;y=c,i+=((l?4:.2)-i)*.05,p+=i*L,e.clearColor(0,0,0,0),e.clear(e.COLOR_BUFFER_BIT),e.uniform1f(b,p),e.uniform2f(A,t.width,t.height),e.drawArrays(e.TRIANGLE_STRIP,0,4),requestAnimationFrame(g)}t.style.display="block",requestAnimationFrame(g)};q();})();
+  `,a=e.createProgram();for(let[i,p]of[[e.VERTEX_SHADER,v],[e.FRAGMENT_SHADER,n]]){let m=e.createShader(i);e.shaderSource(m,p),e.compileShader(m),e.attachShader(a,m)}if(e.linkProgram(a),!e.getProgramParameter(a,e.LINK_STATUS))return r();e.useProgram(a),e.disable(e.DITHER);let c=new Float32Array([-1,-1,1,-1,-1,1,1,1]);e.bindBuffer(e.ARRAY_BUFFER,e.createBuffer()),e.bufferData(e.ARRAY_BUFFER,c,e.STATIC_DRAW);let l=e.getAttribLocation(a,"position");e.enableVertexAttribArray(l),e.vertexAttribPointer(l,2,e.FLOAT,!1,0,0);let t=e.getUniformLocation(a,"angle"),d=e.getUniformLocation(a,"ditherMix");o.style.display="block",o.width=o.clientWidth,o.height=o.clientHeight,e.viewport(0,0,o.width,o.height),e.uniform2f(e.getUniformLocation(a,"resolution"),o.width,o.height);let s=!1,f=0;o.addEventListener("click",()=>{s=!s});let g=36,x,h;function u(i){h??=i;let p=Math.min(.1,(i-(x??i))*.001);x=i,f=s?Math.min(1,f+p/1.2):Math.max(0,f-p/.9);let y=.6+(i-h)*.001%g*(2*Math.PI/g);e.uniform1f(t,y),e.uniform1f(d,f),e.drawArrays(e.TRIANGLE_STRIP,0,4),requestAnimationFrame(u)}requestAnimationFrame(u)};k();})();
